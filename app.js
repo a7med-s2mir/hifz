@@ -5,7 +5,7 @@ const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;',
 const sname=n=>Q.surahs[n-1].name.replace(/^سُورَةُ\s*/,'');
 const BSM=Q.ayahs[0][0];
 // Tanzil prepends the basmala to ayah 1 of each surah (except 1 and 9); we show it only as a separate line, never alter the text
-const ay=(s,a)=>{const t=Q.ayahs[s-1][a-1];return(a===1&&s!==1&&t.startsWith(BSM+' '))?t.slice(BSM.length+1):t};
+const ay=(s,a)=>{const t=Q.ayahs[s-1][a-1];if(a!==1||s===1)return t;if(t.startsWith(BSM+' '))return t.slice(BSM.length+1);const w=t.split(/\s+/);if(w.length>4&&norm(w.slice(0,4).join(' '))===norm(BSM))return w.slice(4).join(' ');return t};
 const IC={
 sun:'<circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/>',
 book:'<path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2z"/><path d="M4 21V5M9 7h6"/>',
@@ -41,7 +41,7 @@ function lev(a,b){const m=a.length,n=b.length,d=[];for(let i=0;i<=m;i++){d[i]=[i
  for(let i=1;i<=m;i++)for(let j=1;j<=n;j++)d[i][j]=Math.min(d[i-1][j]+1,d[i][j-1]+1,d[i-1][j-1]+(a[i-1]===b[j-1]?0:1));return d[m][n]}
 const sim=(a,b)=>{if(a===b)return 1;const L=Math.max(a.length,b.length);return L?1-lev(a,b)/L:1};
 const MATCH=.7;
-function wordsOf(s,from,to){const out=[];for(let a=from;a<=to;a++)ay(s,a).split(/\s+/).filter(x=>x&&!/^[\u06D6-\u06ED]+$/.test(x)).forEach((w,i)=>{const n=norm(w);if(n)out.push({w,n,a})});return out}
+function wordsOf(s,from,to){const out=[];for(let a=from;a<=to;a++){let k=0;ay(s,a).split(/\s+/).filter(x=>x&&!/^[\u06D6-\u06ED]+$/.test(x)).forEach(w=>{const n=norm(w);if(n){k++;out.push({w,n,a,i:k})}})}return out}
 function align(exp,heardText){const h=norm(heardText).split(' ').filter(Boolean);const m=exp.length,n=h.length;
  const D=[],B=[];for(let i=0;i<=m;i++){D[i]=[];B[i]=[]}D[0][0]=0;
  for(let i=1;i<=m;i++){D[i][0]=i;B[i][0]='d'}for(let j=1;j<=n;j++){D[0][j]=j;B[0][j]='i'}
@@ -52,9 +52,9 @@ function align(exp,heardText){const h=norm(heardText).split(' ').filter(Boolean)
  const okc=res.filter(r=>r.st==='ok').length;return{res,pct:m?Math.round(okc/m*100):0,extra,heard:h.length}}
 /* ---------- chunk helpers ---------- */
 const cname=c=>`${sname(c.s)} ${AR(c.f)}${c.f!==c.t?'–'+AR(c.t):''}`;
-function mkAyahHTML(s,f,t,hideLvl,seed){let h='';for(let a=f;a<=t;a++){const ws=ay(s,a).split(/\s+/);const order=ws.map((_,i)=>i).sort((x,y)=>((x*7919+a*104729+seed)%997)-((y*7919+a*104729+seed)%997));
+function mkAyahHTML(s,f,t,hideLvl,seed,withIdx){let h='',k=0;for(let a=f;a<=t;a++){const ws=ay(s,a).split(/\s+/);const order=ws.map((_,i)=>i).sort((x,y)=>((x*7919+a*104729+seed)%997)-((y*7919+a*104729+seed)%997));
  const hid=new Set(order.slice(0,Math.round(ws.length*hideLvl)));
- h+=ws.map((w,i)=>`<span class="w ${hid.has(i)?'hid':''}" data-w="${esc(w)}">${esc(w)}</span>`).join(' ')+` <span class="num">${AR(a)}</span> `}return h}
+ h+=ws.map((w,i)=>{k++;return `<span class="w ${hid.has(i)?'hid':''}" data-w="${esc(w)}"${withIdx?' data-i="'+k+'"':''}>${esc(w)}</span>`}).join(' ')+` <span class="num">${AR(a)}</span> `}return h}
 /* ---------- UI shell ---------- */
 const TABS=[['home','اليوم','sun'],['hifz','احفظ','book'],['tasmee','سمّع','mic'],['maqam','المقامات','music'],['more','المزيد','star']];
 let tab='home',ctx={};
@@ -101,15 +101,114 @@ document.addEventListener('click',e=>{const w=e.target.closest('.w.hid');if(w){w
 let T={s:114,f:1,t:3,hide:true,rec:false,res:null,url:null,srOK:!!(window.SpeechRecognition||window.webkitSpeechRecognition),heard:'',err:'',localAvail:null,ask:false};
 (async()=>{try{const SR=window.SpeechRecognition||window.webkitSpeechRecognition;if(SR&&typeof SR.available==='function'){const r=await SR.available({langs:['ar-SA'],processLocally:true});T.localAvail=(r==='available')}else T.localAvail=false}catch(e){T.localAvail=false}if(tab==='tasmee'&&!T.rec)render()})();
 let mr,chunks=[],sr,stream;
+/* ---------- TASMEE ENGINE (tilawa, fully on-device) ---------- */
+const ENG={mod:null,tl:null,state:'idle',pct:0,pct2:0,stageTxt:'',msg:'',info:null,mic:null,sess:null,pcm:[],evs:[],front:0,raf:0,last:{}};
+const ASSET=()=>'https://tilawa.dev/v2/';
+const SDK=()=>'https://cdn.jsdelivr.net/npm/@tilawa/core@2.1.0/web/+esm';
+const PCM_MAX=1500; // 1500 x 4800 samples ≈ 7.5 min of audio kept for playback
+const engStageTxt=st=>st==='model'?'بنزّل نموذج الاستماع…':st==='reference'?'بنزّل نص القرآن للمقارنة…':'بنجهّز المحرك…';
+function engErr(e){const m=String(e&&e.message||e);
+ if(/Failed to fetch|NetworkError|load failed/i.test(m))return 'التحميل وقف: اتصالك بالإنترنت قطع. جرّب تاني على واي فاي.';
+ if(/Budget|memory|Aborted/i.test(m))return 'الجهاز ما قدرش يحمّل المحرك (ذاكرة). اقفل التطبيقات التانية وجرّب تاني.';
+ if(/no available backend|WebAssembly|SIMD/i.test(m))return 'متصفحك ما بيدعمش تشغيل المحرك. استخدم Safari حديث أو Chrome. التسجيل والتقييم الذاتي شغالين عادي.';
+ return 'المحرك ما اشتغلش: '+m.slice(0,160);}
+async function engLoad(){if(ENG.state==='loading')return;
+ ENG.state='loading';ENG.pct=0;ENG.stageTxt='بنجهّز المحرك…';ENG.msg='';render();
+ try{
+  const mod=ENG.mod||await import(SDK());ENG.mod=mod;
+  const tl=await mod.createTilawa({tier:'lite',assetBase:ASSET(),onProgress:p=>{
+    ENG.pct=Math.round(p.fraction*100);ENG.stageTxt=engStageTxt(p.stage)+(p.fromCache?' (من جهازك)':'');
+    const b=document.querySelector('#engbar i');if(b)b.style.width=ENG.pct+'%';
+    const t=document.querySelector('#engpct');if(t)t.textContent=AR(ENG.pct)+'٪';
+    const s2=document.querySelector('#engstage');if(s2)s2.textContent=ENG.stageTxt;}});
+  ENG.tl=tl;ENG.info=tl.model;ENG.state='ready';ENG.pct=100;
+ }catch(e){ENG.state='error';ENG.msg=engErr(e);if(window.console)console.warn(e)}
+ render()}
+async function engClear(){if(!confirm('تمسح ملفات المحرك من جهازك؟ هتحتاج تنزّلها تاني قبل التسميع الذكي.'))return;
+ try{if(ENG.tl)await ENG.tl.dispose()}catch(e){}
+ try{await caches.delete('tilawa-models')}catch(e){}
+ ENG.tl=null;ENG.state='idle';ENG.pct=0;render()}
+function engCard(){const st=ENG.state;let inner='';
+ if(st==='ready')inner=`<div class="row sp"><span class="chip" style="color:var(--ok)">${ic('check',14)} جاهز — التحليل على جهازك</span><button class="btn sm sec" onclick="engClear()">مسح الملفات</button></div><p class="sub" style="margin:8px 0 0">الصوت ما بيخرجش من جهازك. المحرك يقارن كلمة بكلمة ويقول الصحيح والغلط والناقص والزيادة، لكنه ما يحكمش على التجويد (المدود والمخارج).</p>`;
+ else if(st==='loading')inner=`<p class="sub" id="engstage">${esc(ENG.stageTxt)}</p><div class="bar" id="engbar"><i style="width:${ENG.pct}%"></i></div><div class="row sp" style="margin-top:6px"><span class="sub">مرة واحدة بس، وبعدها يشتغل من غير إنترنت</span><span class="chip" id="engpct">${AR(ENG.pct)}٪</span></div>`;
+ else if(st==='error')inner=`<div class="note">${esc(ENG.msg)}</div><button class="btn sm" onclick="engLoad()">حاول تاني</button><p class="sub" style="margin-top:8px">ولو مش شغال خالص، التسجيل والتقييم الذاتي شغالين عادي تحت.</p>`;
+ else inner=`<p class="sub" style="margin:0 0 10px">التسميع الذكي بيسمع تلاوتك ويقارنها بالآية كلمة بكلمة، كله على جهازك، من غير سيرفر ولا اشتراك.</p><button class="btn" onclick="engLoad()">${ic('sparkle',16)} نزّل المحرك (٤٧ ميجا، مرة واحدة)</button><p class="sub" style="margin-top:8px">أول مرة بس — الأفضل على واي فاي. بعد كده بيشتغل من غير إنترنت.</p>`;
+ return `<div class="card"><h3>${ic('sparkle',18)} التسميع الذكي</h3>${inner}</div>`}
+function liveBox(){return `<div style="margin-top:14px"><div class="bar"><i id="engprog" style="width:${ENG.pct2}%"></i></div>
+ <div class="row sp" style="margin-top:6px"><span class="sub" id="engcur">جارٍ الاستماع…</span><span class="chip" id="engpct2">${AR(ENG.pct2)}٪</span></div>
+ <div class="bar" style="height:5px;margin-top:6px"><i id="englev" style="width:0%;background:var(--ok)"></i></div></div>`}
+function liveLevel(db){const el=document.getElementById('englev');if(!el)return;const p=Math.max(0,Math.min(100,(db+60)*100/55));el.style.width=p+'%'}
+function livePos(e){const t=ENG.total||0;if(!t)return;
+ const w=e.observed&&e.observed[0]&&e.observed[0].word;
+ const ix=w?ENG.indexOf(w):-1;const done=ix>=0?ix+1:ENG.pct2*t/100;
+ ENG.pct2=Math.round(done/t*100);
+ const b=document.getElementById('engprog');if(b)b.style.width=ENG.pct2+'%';
+ const c=document.getElementById('engpct2');if(c)c.textContent=AR(ENG.pct2)+'٪';
+ const cur=document.getElementById('engcur');if(cur&&w)cur.textContent='الآية '+AR(w.ayah)+' — الكلمة '+AR(w.word);
+ const box=document.getElementById('engayah');
+ if(box&&ix>=0){const prev=box.querySelector('.w.cur');if(prev)prev.classList.remove('cur');const n=box.querySelector('.w[data-i="'+(ix+1)+'"]');if(n)n.classList.add('cur')}}
+function engIndex(list){const m=new Map();list.forEach((x,k)=>m.set(x.a+':'+x.i,k));return w=>{const k=m.get(w.ayah+':'+w.word);return k===undefined?-1:k}}
+function tStartSmart(){const M=ENG.mod;if(!M||!ENG.tl){T.err='المحرك مش جاهز.';render();return}
+ let prepared=null;try{prepared=M.prepareMicrophone()}catch(e){}   // must happen inside the tap (iOS Safari)
+ T.err='';T.heard='';T.res=null;T.url=null;T.rec=true;T.smart=true;
+ const exp=wordsOf(T.s,T.f,T.t);ENG.total=exp.length;ENG.pct2=0;ENG.pcm=[];ENG.evs=[];ENG.indexOf=engIndex(exp);
+ render();
+ (async()=>{
+  try{
+   const s=ENG.tl.startMemorization({surah:T.s,fromAyah:T.f,toAyah:T.t});ENG.sess=s;
+   s.subscribe(e=>{ENG.evs.push(e);if(e.type==='position')livePos(e)});
+   s.onAudio(pcm=>{if(ENG.pcm.length<PCM_MAX)ENG.pcm.push(Int16Array.from(pcm,x=>{const v=x<-1?-1:x>1?1:x;return v<0?v*32768:v*32767}))});
+   const mic=await ENG.tl.listen(s,{prepared,onLevel:liveLevel,onError:e=>{if(window.console)console.warn(e)}});
+   ENG.mic=mic;
+  }catch(e){T.rec=false;ENG.sess=null;T.err=micErr(e);render()}
+ })()}
+function micErr(e){const r=String(e&&(e.reason||e.name||e.message)||e);
+ if(/denied|NotAllowed/i.test(r))return 'الميكروفون مقفول. من إعدادات المتصفح، اسمح للموقع باستخدام الميكروفون وجرّب تاني.';
+ if(/insecure/i.test(r))return 'لازم تفتح التطبيق على https عشان الميكروفون يشتغل.';
+ return 'ما قدرتش أفتح الميكروفون: '+r.slice(0,120);}
+async function tStopSmart(){T.rec=false;render();
+ try{if(ENG.mic)await ENG.mic.stop();else if(ENG.sess)await ENG.sess.end()}catch(e){if(window.console)console.warn(e)}
+ const evs=ENG.evs.slice();
+ ENG.mic=null;ENG.sess=null;
+ const exp=wordsOf(T.s,T.f,T.t);
+ const r=smartScore(exp,evs);
+ T.url=wavURL(ENG.pcm);ENG.pcm=[];
+ if(!evs.filter(e=>e.type==='position').length){T.res={mode:'manual',res:exp.map(e=>({...e,st:'ok'})),pct:100,exp,noheard:true};T.err='المحرك ما سمعش صوت. اتأكد إن الميكروفون شغال وإنك قريب منه.'}
+ else T.res={mode:'auto',engine:true,...r,exp};
+ render()}
+function smartScore(exp,evs){const pos=exp.map(e=>({...e,st:'ok'}));const idx=engIndex(exp);
+ const wOf=o=>{if(!o||!o.ayah)return -1;return idx({ayah:o.ayah,word:o.word})};
+ const locked=[];
+ for(const e of evs){if(e.type!=='position'||e.state!=='locked')continue;const o=e.observed&&e.observed[0];if(!o)continue;const i=wOf(o.word);if(i>=0)locked.push(i)}
+ let prev=-1,front=-1;
+ for(const i of locked){if(i>front)front=i;
+  if(i>prev+1){for(let x=prev+1;x<i;x++)pos[x].st='miss'}      // a jump forward: the words in between were not recited
+  if(i>prev)prev=i}
+ for(let i=front+1;i<pos.length;i++)pos[i].st='miss';           // never reached
+ let extra=0;
+ for(const e of evs){if(e.type!=='checker')continue;const L=e.location||{};
+  if(e.errorClass==='added_word'){if(e.state==='confirmed')extra++;continue}
+  if(e.state!=='confirmed')continue;
+  const i=idx({ayah:L.ayah,word:L.word});if(i<0)continue;
+  pos[i].st=e.errorClass==='wrong_word'?'bad':'miss'}
+ const ok=pos.filter(x=>x.st==='ok').length;
+ return {res:pos,pct:pos.length?Math.round(ok/pos.length*100):0,extra}}
+function wavURL(chunks){let n=0;for(const c of chunks)n+=c.length;if(!n)return null;
+ const buf=new ArrayBuffer(44+n*2),v=new DataView(buf);const ws=(o,str)=>{for(let i=0;i<str.length;i++)v.setUint8(o+i,str.charCodeAt(i))};
+ ws(0,'RIFF');v.setUint32(4,36+n*2,true);ws(8,'WAVEfmt ');v.setUint32(16,16,true);v.setUint16(20,1,true);v.setUint16(22,1,true);v.setUint32(24,16000,true);v.setUint32(28,32000,true);v.setUint16(32,2,true);v.setUint16(34,16,true);ws(36,'data');v.setUint32(40,n*2,true);
+ let o=44;for(const c of chunks)for(let i=0;i<c.length;i++){v.setInt16(o,c[i],true);o+=2}
+ return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}))}
+
 function tasmee(){if(ctx.chunk){Object.assign(T,{s:ctx.chunk.s,f:ctx.chunk.f,t:ctx.chunk.t,res:null,url:null,heard:'',err:''});ctx={}}
  const cnt=Q.surahs[T.s-1].c;
- return `<h1>التسميع</h1><p class="sub">اتلُ من حفظك، وسأوضّح لك الكلمات الغلط.</p>
+ return `<h1>التسميع</h1><p class="sub">اتلُ من حفظك، وأقولك الكلمات الغلط والناقصة.</p>
  <div class="card"><div class="row"><div><label>السورة</label><select id="ts" onchange="tPick()">${opts(T.s)}</select></div><div><label>من</label><select id="tf" onchange="tPick()">${nopts(cnt,T.f)}</select></div><div><label>إلى</label><select id="tt" onchange="tPick()">${nopts(cnt,T.t)}</select></div></div>
  <label style="margin-top:10px"><input type="checkbox" id="th" ${T.hide?'checked':''} onchange="T.hide=this.checked;render()"> إخفاء النص أثناء التسميع</label></div>
- ${T.res?tResult():`<div class="card" style="text-align:center">${T.hide?`<div style="color:var(--gold)">${ic('eye',48)}</div><p class="sub">النص مخفي. ابدأ التسجيل واتلُ ${AR(T.t-T.f+1)} آية من ${esc(sname(T.s))}.</p>`:`<div class="ayahs">${mkAyahHTML(T.s,T.f,T.t,0,0)}</div>`}
- <button class="btn ${T.rec?'bad rec':''}" style="min-width:200px" onclick="${T.rec?'tStop()':'tStart()'}">${T.rec?ic('stop',18)+' إنهاء التسجيل':ic('mic',18)+' ابدأ التسميع'}</button>
- ${T.rec&&T.heard?`<p class="sub" style="margin-top:10px">سمعتُ: ${esc(T.heard)}</p>`:''}${T.err?`<div class="note">${esc(T.err)}</div>`:''}</div>
- ${asrPanel()}`}`}
+ ${engCard()}
+ ${T.res?tResult():`<div class="card" style="text-align:center">${T.hide?`<div style="color:var(--gold)">${ic('eye',48)}</div><p class="sub">النص مخفي. ابدأ واتلُ ${AR(T.t-T.f+1)} آية من ${esc(sname(T.s))}.</p>`:`<div class="ayahs" id="engayah">${mkAyahHTML(T.s,T.f,T.t,0,0,1)}</div>`}
+ <button class="btn ${T.rec?'bad rec':''}" style="min-width:200px" onclick="${T.rec?'tStop()':'tStart()'}">${T.rec?ic('stop',18)+' إنهاء':ic('mic',18)+' '+(ENG.state==='ready'?'ابدأ التسميع الذكي':'ابدأ التسجيل')}</button>
+ ${T.rec?liveBox():''}${T.err?`<div class="note">${esc(T.err)}</div>`:''}</div>`}
+ ${asrPanel()}`}
 function asrPanel(){const m=S.asr;
  const status=m==='off'?'<span class="chip">التعرف التلقائي: مُغلق (التسجيل والتقييم الذاتي يعملان)</span>':m==='local'?'<span class="chip" style="color:var(--ok)">التعرف التلقائي: على الجهاز فقط</span>':'<span class="chip" style="color:var(--warn)">التعرف التلقائي: عبر خدمة المتصفح (قد يُرسل الصوت)</span>';
  let body='';
@@ -123,7 +222,7 @@ function asrAsk(){T.ask=true;render()}
 function asrSet(v){S.asr=v;T.ask=false;save();render()}
 
 function tPick(){let s=+$('#ts').value,f=+$('#tf').value,t=+$('#tt').value;const c=Q.surahs[s-1].c;if(s!==T.s){f=1;t=Math.min(c,3)}if(t<f)t=f;Object.assign(T,{s,f,t,res:null,url:null});render()}
-async function tStart(){T.err='';T.heard='';T.final='';
+async function tStart(){if(ENG.state==='ready'&&ENG.tl){return tStartSmart()}T.err='';T.heard='';T.final='';
  try{stream=await navigator.mediaDevices.getUserMedia({audio:true})}catch(e){T.err='لم أتمكن من فتح الميكروفون. اسمح بالوصول للميكروفون من إعدادات المتصفح.';render();return}
  chunks=[];try{mr=new MediaRecorder(stream);mr.ondataavailable=e=>e.data.size&&chunks.push(e.data);mr.start()}catch(e){mr=null}
  const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
@@ -131,7 +230,7 @@ async function tStart(){T.err='';T.heard='';T.final='';
   sr.onresult=e=>{let fin='',tmp='';for(let i=0;i<e.results.length;i++){(e.results[i].isFinal?fin+=e.results[i][0].transcript+' ':tmp+=e.results[i][0].transcript+' ')}T.final=fin;T.heard=(fin+tmp).trim();const p=document.querySelector('.card p.sub');if(p&&T.rec)p.textContent='سمعتُ: '+T.heard};
   sr.onerror=e=>{T.srErr=e.error;if(['language-not-supported','service-not-allowed','not-allowed'].includes(e.error))T.err='التعرف التلقائي غير متاح بهذا الإعداد. سجّل وقيّم نفسك يدويا.'};sr.onend=()=>{if(T.rec&&sr){try{sr.start()}catch(_){}}};sr.start()}catch(e){sr=null}}
  T.rec=true;render()}
-function tStop(){T.rec=false;const finish=()=>{stream&&stream.getTracks().forEach(t=>t.stop());
+function tStop(){if(T.smart){T.smart=false;return tStopSmart()}T.rec=false;const finish=()=>{stream&&stream.getTracks().forEach(t=>t.stop());
   const done=()=>{T.url=chunks.length?URL.createObjectURL(new Blob(chunks,{type:(mr&&mr.mimeType)||'audio/mp4'})):null;
    const exp=wordsOf(T.s,T.f,T.t);const txt=T.heard||'';
    if(txt.trim()){const r=align(exp,txt);T.res={mode:'auto',...r,exp}}else T.res={mode:'manual',res:exp.map(e=>({...e,st:'ok'})),pct:100,exp,noheard:true};render()};
@@ -140,13 +239,13 @@ function tStop(){T.rec=false;const finish=()=>{stream&&stream.getTracks().forEac
 function tResult(){const r=T.res,col=r.pct>=90?'var(--ok)':r.pct>=60?'var(--warn)':'var(--bad)';
  const bad=r.res.filter(x=>x.st!=='ok');
  const msg=r.mode==='manual'?(r.noheard?(S.asr==='off'?'التعرف التلقائي مُغلق: استمع لتسجيلك ثم اضغط على الكلمات التي أخطأت فيها وستُحسب النسبة.':'لم يُلتقط كلام من التعرف الصوتي. استمع لتسجيلك ثم اضغط على الكلمات التي أخطأت فيها.'):'التقييم الذاتي'):'';
- return `<div class="card" style="text-align:center"><label>${r.mode==='manual'?'نسبة الحفظ (تقييم ذاتي)':'نسبة الحفظ (تقريبية)'}</label><div class="ring" style="background:conic-gradient(${col} ${r.pct*3.6}deg,var(--bg2) 0)"><span>${AR(r.pct)}٪</span></div>
+ return `<div class="card" style="text-align:center"><label>${r.mode==='manual'?'نسبة الحفظ (تقييم ذاتي)':r.engine?'نسبة الحفظ (تحليل على جهازك)':'نسبة الحفظ (تقريبية)'}</label><div class="ring" style="background:conic-gradient(${col} ${r.pct*3.6}deg,var(--bg2) 0)"><span>${AR(r.pct)}٪</span></div>
  ${r.mode==='auto'?`<span class="chip">كلمات: ${AR(r.res.length)}</span><span class="chip">صحيحة: ${AR(r.res.filter(x=>x.st==='ok').length)}</span><span class="chip">زيادة: ${AR(r.extra)}</span>`:''}
  ${msg?`<div class="note">${msg}</div>`:''}
  ${T.url?`<p class="sub" style="margin:10px 0 4px">${ic('head',16)} تسجيلك</p><audio controls src="${T.url}" style="width:100%"></audio>`:''}</div>
  <div class="card"><h3>النص مع الملاحظات</h3><div class="ayahs" id="tres">${tHTML(r)}</div>
  <p class="sub"><span class="w ok">صحيحة</span> <span class="w bad">خاطئة</span> <span class="w miss">ناقصة/لم تُسمع</span>${r.mode==='manual'?' — اضغط الكلمة لتبديل الحالة':''}</p></div>
- <div class="card"><h3>ملاحظات الأخطاء</h3>${bad.length?bad.map(x=>`<div class="mistake">الآية ${AR(x.a)}: كلمة «${esc(x.w)}» ${x.st==='bad'?'— قلت «'+esc(x.said)+'»':'— لم تُسمع أو نُسيت'}</div>`).join(''):'<p style="color:var(--ok)">ما شاء الله، لا أخطاء!</p>'}</div>
+ <div class="card"><h3>ملاحظات الأخطاء</h3>${bad.length?bad.map(x=>`<div class="mistake">الآية ${AR(x.a)}: كلمة «${esc(x.w)}» ${x.st==='bad'?'— '+(x.said?'قلت «'+esc(x.said)+'»':'قراءة خاطئة'):'— لم تُسمع أو نُسيت'}</div>`).join(''):'<p style="color:var(--ok)">ما شاء الله، لا أخطاء!</p>'}</div>
  <div class="row"><button class="btn" onclick="tSave()">حفظ النتيجة</button><button class="btn sec" onclick="T.res=null;T.url=null;render()">إعادة</button>${r.mode==='auto'?'<button class="btn sec" onclick="tManual()">تصحيح يدوي</button>':''}</div>`}
 function tHTML(r){let h='',last=0;r.res.forEach((x,i)=>{if(x.a!==last){if(last)h+=` <span class="num">${AR(last)}</span> `;last=x.a}h+=`<span class="w ${x.st==='ok'?'ok':x.st==='bad'?'bad':'miss'}" ${r.mode==='manual'?`onclick="tTog(${i})" style="cursor:pointer"`:''}>${esc(x.w)}</span> `});return h+` <span class="num">${AR(last)}</span>`}
 function tTog(i){const x=T.res.res[i];x.st=x.st==='ok'?'miss':'ok';T.res.pct=Math.round(T.res.res.filter(y=>y.st==='ok').length/T.res.res.length*100);render()}
@@ -227,7 +326,7 @@ function more(){const total=S.mem.reduce((a,m)=>a+(m.t-m.f+1),0);const last=S.ta
  ${last.length?last.map(x=>`<div class="row sp" style="margin:8px 0"><span>${esc(sname(x.s))} ${AR(x.f)}–${AR(x.t)}</span><span class="chip">${AR(x.pct)}٪</span></div>`).join(''):'<p class="sub">لا تسميعات بعد.</p>'}</div>
  <h2>عن التطبيق</h2><div class="card"><p>نص القرآن: <a target="_blank" rel="noopener" href="https://tanzil.net">Tanzil Project</a> (الرسم العثماني، النسخة ١٫١)، منقول حرفيا دون تعديل، برخصة CC BY 3.0، وهو مدمج داخل التطبيق فيعمل بدون إنترنت.</p>
  <p class="sub">التطبيق مساعد للتعلّم ولا يغني عن المعلّم. لا يحكم على التجويد.</p>
- <h3 style="margin-top:14px">الخصوصية</h3><ul><li>تسجيل صوتك وتشغيله يتمان على جهازك فقط ولا يُرفع.</li><li>تحليل نغمات المقام يتم على جهازك فقط.</li><li>التقدم والنتائج محفوظة في جهازك (التخزين المحلي).</li><li>التعرف التلقائي على الكلام اختياري ومُغلق افتراضيا؛ إن فعّلته قد يرسل متصفحك الصوت لمزوّد الخدمة، إلا إذا وُجد دعم عربي على الجهاز.</li><li>النص والتطبيق يعملان بدون إنترنت، أما التعرف التلقائي فلا نعد بعمله دون إنترنت.</li></ul></div>`}
+ <h3 style="margin-top:14px">الخصوصية</h3><ul><li>تسجيل صوتك وتشغيله يتمان على جهازك فقط ولا يُرفع.</li><li>تحليل نغمات المقام يتم على جهازك فقط.</li><li>التقدم والنتائج محفوظة في جهازك (التخزين المحلي).</li><li>التعرف التلقائي على الكلام اختياري ومُغلق افتراضيا؛ إن فعّلته قد يرسل متصفحك الصوت لمزوّد الخدمة، إلا إذا وُجد دعم عربي على الجهاز.</li><li>التسميع الذكي (محرك tilawa) يعمل بالكامل على جهازك: الصوت لا يُرفع، والنموذج يُنزَّل من موقع التطبيق مرة واحدة ويُخزَّن في المتصفح.</li><li>النص والتطبيق يعملان بدون إنترنت، أما التعرف التلقائي فلا نعد بعمله دون إنترنت.</li></ul></div>`}
 if('serviceWorker' in navigator&&location.protocol.startsWith('http'))navigator.serviceWorker.register('sw.js');
-Object.assign(window,{asrAsk,asrSet,go,planChunk,setPlan,hPick,hDone,tPick,tStart,tStop,tSave,tManual,tTog,mStart,mStop,mRef});
+window.__eng=ENG;Object.assign(window,{asrAsk,asrSet,go,planChunk,setPlan,hPick,hDone,tPick,tStart,tStop,tSave,tManual,tTog,mStart,mStop,mRef,engLoad,engClear});
 render();
