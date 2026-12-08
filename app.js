@@ -109,7 +109,7 @@ async function sdkLoad(){if(window.__engmod)return window.__engmod;
  const b=(await r.text()).trim();const bin=atob(b);const u=new Uint8Array(bin.length);for(let i=0;i<bin.length;i++)u[i]=bin.charCodeAt(i);
  let txt;if(typeof DecompressionStream==='function'){txt=await new Response(new Blob([u]).stream().pipeThrough(new DecompressionStream('gzip'))).text();}else{txt=new TextDecoder().decode(u);}
  window.__engmod=await import(URL.createObjectURL(new Blob([txt],{type:'text/javascript'})));return window.__engmod;}
-const WASMDIR=()=>'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
+const WASMDIR=()=>'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.30.0/dist/';
 const PCM_MAX=1500; // 1500 x 4800 samples ≈ 7.5 min of audio kept for playback
 const engStageTxt=st=>st==='model'?'بنزّل نموذج الاستماع…':st==='reference'?'بنزّل نص القرآن للمقارنة…':'بنجهّز المحرك…';
 function engErr(e){const m=String(e&&e.message||e);
