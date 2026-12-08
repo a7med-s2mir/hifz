@@ -19,6 +19,7 @@ label{font-size:13px;color:var(--mut);display:block;margin-bottom:4px}
 .ayahs.big{font-size:31px}
 .w{display:inline-block;padding:0 3px;border-radius:8px;cursor:default}
 .w.hid{background:#0b1d1a;color:transparent;border-bottom:2px dashed var(--gold);cursor:pointer;user-select:none;min-width:34px}
+.w.cur{background:var(--gold);color:#2a2008}
 .w.ok{color:var(--ok)}.w.bad{color:var(--bad);background:#ff6b6b1f}.w.miss{color:var(--warn);background:#ffb4541f;text-decoration:underline dotted}
 .num{font-family:system-ui;font-size:14px;color:var(--gold);border:1px solid var(--gold);border-radius:50%;display:inline-flex;width:30px;height:30px;align-items:center;justify-content:center;margin:0 4px;vertical-align:middle}
 .tabs{position:fixed;bottom:0;left:0;right:0;background:#0a1816ee;backdrop-filter:blur(10px);border-top:1px solid var(--line);display:flex;justify-content:center;padding:6px 6px calc(8px + env(safe-area-inset-bottom));z-index:9}
