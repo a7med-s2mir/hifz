@@ -105,6 +105,7 @@ let mr,chunks=[],sr,stream;
 const ENG={mod:null,tl:null,state:'idle',pct:0,pct2:0,stageTxt:'',msg:'',info:null,mic:null,sess:null,pcm:[],evs:[],front:0,raf:0,last:{}};
 const ASSET=()=>'https://tilawa.dev/v2/';
 const SDK=()=>'https://cdn.jsdelivr.net/npm/@tilawa/core@2.1.0/web/+esm';
+const WASMDIR=()=>'https://cdn.jsdelivr.net/npm/onnxruntime-web@1.31.1/dist/';
 const PCM_MAX=1500; // 1500 x 4800 samples ≈ 7.5 min of audio kept for playback
 const engStageTxt=st=>st==='model'?'بنزّل نموذج الاستماع…':st==='reference'?'بنزّل نص القرآن للمقارنة…':'بنجهّز المحرك…';
 function engErr(e){const m=String(e&&e.message||e);
@@ -116,7 +117,7 @@ async function engLoad(){if(ENG.state==='loading')return;
  ENG.state='loading';ENG.pct=0;ENG.stageTxt='بنجهّز المحرك…';ENG.msg='';render();
  try{
   const mod=ENG.mod||await import(SDK());ENG.mod=mod;
-  const tl=await mod.createTilawa({tier:'lite',assetBase:ASSET(),onProgress:p=>{
+  const tl=await mod.createTilawa({tier:'lite',assetBase:ASSET(),wasmPaths:WASMDIR(),onProgress:p=>{
     ENG.pct=Math.round(p.fraction*100);ENG.stageTxt=engStageTxt(p.stage)+(p.fromCache?' (من جهازك)':'');
     const b=document.querySelector('#engbar i');if(b)b.style.width=ENG.pct+'%';
     const t=document.querySelector('#engpct');if(t)t.textContent=AR(ENG.pct)+'٪';
